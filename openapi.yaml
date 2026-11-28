@@ -1,0 +1,501 @@
+openapi: 3.0.3
+info:
+  title: ArenaCore - Identity Service API
+  version: 1.0.0
+  description: >
+    Microservicio de Identidad y Seguridad de ArenaCore (GolFlow).
+    Gestiona autenticacion, usuarios, roles RBAC, autorizaciones excepcionales,
+    auditoria de seguridad, emision de JWT RS256, publicacion JWKS y tokens SERVICE_INTERNAL.
+servers:
+  - url: http://localhost:8081
+    description: Servidor local Docker Compose (identity-service)
+
+tags:
+  - name: Autenticacion y JWKS
+  - name: Usuarios
+  - name: Roles
+  - name: Autorizaciones Excepcionales
+  - name: Salud
+
+paths:
+  /actuator/health:
+    get:
+      tags: [Salud]
+      summary: Estado de salud del servicio y base db_identity
+      responses:
+        "200":
+          description: Servicio saludable (UP)
+
+  /actuator/info:
+    get:
+      tags: [Salud]
+      summary: Informacion basica del servicio
+      responses:
+        "200":
+          description: Metadatos del servicio
+
+  /.well-known/jwks.json:
+    get:
+      tags: [Autenticacion y JWKS]
+      summary: Publicar claves publicas RSA (JWKS)
+      description: Permite a Courts, Equipment y Billing validar localmente firmas JWT RS256.
+      responses:
+        "200":
+          description: Conjunto JWK Set en formato JSON
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /api/auth/login:
+    post:
+      tags: [Autenticacion y JWKS]
+      summary: Iniciar sesion con correo y contrasena
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Token JWT RS256 emitido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Credenciales invalidas
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiErrorResponse"
+        "403":
+          description: Usuario inactivo
+
+  /api/auth/register:
+    post:
+      tags: [Autenticacion y JWKS]
+      summary: Auto-registro de cliente o capitan de equipo (ROLE_CLIENTE)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Cliente registrado y autenticado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "409":
+          description: El correo ya existe
+
+  /api/auth/service-token:
+    post:
+      tags: [Autenticacion y JWKS]
+      summary: Emitir token tecnico SERVICE_INTERNAL para comunicacion entre microservicios
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceTokenRequest"
+      responses:
+        "200":
+          description: Token SERVICE_INTERNAL emitido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceTokenResponse"
+        "401":
+          description: Credenciales de servicio invalidas
+
+  /api/auth/me:
+    get:
+      tags: [Autenticacion y JWKS]
+      summary: Consultar perfil del usuario autenticado
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Datos del usuario actual
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+
+  /api/users:
+    post:
+      tags: [Usuarios]
+      summary: Crear usuario con roles (solo ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserCreateRequest"
+      responses:
+        "201":
+          description: Usuario creado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "403":
+          description: Requiere ROLE_ADMINISTRADOR
+        "409":
+          description: Correo duplicado
+    get:
+      tags: [Usuarios]
+      summary: Listar todos los usuarios (solo ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Lista de usuarios
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/UserResponse"
+
+  /api/users/{id}:
+    get:
+      tags: [Usuarios]
+      summary: Consultar usuario por UUID (solo ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Usuario encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+        "404":
+          description: Usuario no encontrado
+
+  /api/users/{id}/estado:
+    patch:
+      tags: [Usuarios]
+      summary: Activar o desactivar usuario (solo ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserStatusRequest"
+      responses:
+        "200":
+          description: Estado actualizado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+
+  /api/roles:
+    get:
+      tags: [Roles]
+      summary: Listar roles del sistema (solo ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Catalogo de roles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RoleResponse"
+
+  /api/users/{id}/roles:
+    put:
+      tags: [Roles]
+      summary: Asignar o reemplazar roles de un usuario (solo ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleAssignmentRequest"
+      responses:
+        "200":
+          description: Roles actualizados
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserResponse"
+
+  /api/autorizaciones:
+    post:
+      tags: [Autorizaciones Excepcionales]
+      summary: Solicitar autorizacion excepcional (ROLE_OPERADOR o ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutorizacionCreateRequest"
+      responses:
+        "201":
+          description: Autorizacion creada en estado PENDIENTE
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutorizacionResponse"
+    get:
+      tags: [Autorizaciones Excepcionales]
+      summary: Listar autorizaciones excepcionales
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: estado
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDIENTE, APROBADA, RECHAZADA]
+      responses:
+        "200":
+          description: Listado de autorizaciones
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AutorizacionResponse"
+
+  /api/autorizaciones/{id}/aprobar:
+    post:
+      tags: [Autorizaciones Excepcionales]
+      summary: Aprobar autorizacion excepcional (solo ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutorizacionResolveRequest"
+      responses:
+        "200":
+          description: Autorizacion aprobada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutorizacionResponse"
+        "409":
+          description: La autorizacion ya fue resuelta
+
+  /api/autorizaciones/{id}/rechazar:
+    post:
+      tags: [Autorizaciones Excepcionales]
+      summary: Rechazar autorizacion excepcional (solo ROLE_ADMINISTRADOR)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutorizacionResolveRequest"
+      responses:
+        "200":
+          description: Autorizacion rechazada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutorizacionResponse"
+
+  /internal/v1/autorizaciones/{id}:
+    get:
+      tags: [Autorizaciones Excepcionales]
+      summary: Consulta interna de autorizacion excepcional (solo SERVICE_INTERNAL)
+      security:
+        - ServiceInternalAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Detalle de autorizacion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutorizacionResponse"
+        "403":
+          description: Acceso exclusivo para token tecnico SERVICE_INTERNAL
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ServiceInternalAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token RS256 con rol ROLE_SERVICE_INTERNAL y claim token_type=SERVICE_INTERNAL
+
+  schemas:
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: operador@arenacore.local }
+        password: { type: string, example: Operador1234! }
+    RegisterRequest:
+      type: object
+      required: [nombreCompleto, email, password]
+      properties:
+        nombreCompleto: { type: string, maxLength: 150 }
+        email: { type: string, format: email }
+        telefono: { type: string, maxLength: 30 }
+        password: { type: string, minLength: 6, maxLength: 100 }
+    ServiceTokenRequest:
+      type: object
+      required: [clientId, clientSecret]
+      properties:
+        clientId: { type: string, example: courts-service }
+        clientSecret: { type: string }
+    ServiceTokenResponse:
+      type: object
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, example: Bearer }
+        expiresIn: { type: integer, format: int64 }
+        serviceName: { type: string }
+    UserCreateRequest:
+      type: object
+      required: [nombreCompleto, email, password, roles]
+      properties:
+        nombreCompleto: { type: string, maxLength: 150 }
+        email: { type: string, format: email }
+        telefono: { type: string, maxLength: 30 }
+        password: { type: string, minLength: 6, maxLength: 100 }
+        roles:
+          type: array
+          items: { type: string, example: OPERADOR }
+    RoleAssignmentRequest:
+      type: object
+      required: [roles]
+      properties:
+        roles:
+          type: array
+          items: { type: string }
+    UserStatusRequest:
+      type: object
+      required: [activo]
+      properties:
+        activo: { type: boolean }
+    UserResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        nombreCompleto: { type: string }
+        email: { type: string }
+        telefono: { type: string, nullable: true }
+        activo: { type: boolean }
+        roles:
+          type: array
+          items: { type: string }
+        creadoEn: { type: string, format: date-time }
+    AuthResponse:
+      type: object
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, example: Bearer }
+        expiresIn: { type: integer, format: int64 }
+        user:
+          $ref: "#/components/schemas/UserResponse"
+    RoleResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        nombre: { type: string }
+        descripcion: { type: string }
+    AutorizacionCreateRequest:
+      type: object
+      required: [tipo, referenciaExternaId, motivo]
+      properties:
+        tipo: { type: string, example: CANCELACION_FUERA_TIEMPO }
+        referenciaExternaId: { type: string, format: uuid }
+        motivo: { type: string }
+    AutorizacionResolveRequest:
+      type: object
+      properties:
+        observacionResolucion: { type: string }
+    AutorizacionResponse:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        tipo: { type: string }
+        referenciaExternaId: { type: string, format: uuid }
+        solicitadoPorId: { type: string, format: uuid }
+        aprobadoPorId: { type: string, format: uuid, nullable: true }
+        motivo: { type: string }
+        estado: { type: string, enum: [PENDIENTE, APROBADA, RECHAZADA] }
+        observacionResolucion: { type: string, nullable: true }
+        creadoEn: { type: string, format: date-time }
+        resueltoEn: { type: string, format: date-time, nullable: true }
+    ApiErrorResponse:
+      type: object
+      properties:
+        timestamp: { type: string, format: date-time }
+        status: { type: integer }
+        error: { type: string }
+        message: { type: string }
+        path: { type: string }
