@@ -8,7 +8,10 @@ import com.arenacore.identity.domain.Usuario;
 import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Set;
 import java.util.UUID;
 
@@ -42,5 +45,27 @@ class JwtTokenServiceTest {
         assertEquals("SERVICE_INTERNAL", parsedSvc.getJWTClaimsSet().getStringClaim("token_type"));
         assertTrue(parsedSvc.getJWTClaimsSet().getStringListClaim("roles").contains("ROLE_SERVICE_INTERNAL"));
         assertFalse(keyProvider.getPublicJwkSet().getKeys().isEmpty());
+    }
+
+    @Test
+    void shouldPersistRsaKeyAndKeepStableKidAcrossRestarts(@TempDir Path tempDir) throws Exception {
+        Path keyPath = tempDir.resolve("keys/jwt-private.pem");
+
+        RsaKeyProvider firstBoot = new RsaKeyProvider(keyPath.toString(), "", "");
+        RsaKeyProvider secondBoot = new RsaKeyProvider(keyPath.toString(), "", "");
+
+        assertTrue(Files.exists(keyPath));
+        assertEquals(firstBoot.getRsaKey().getKeyID(), secondBoot.getRsaKey().getKeyID());
+        assertEquals(firstBoot.getPublicKey(), secondBoot.getPublicKey());
+
+        JwtTokenService tokenService = new JwtTokenService(firstBoot, "arenacore-identity", 3600, 600);
+        ServiceClient client = new ServiceClient();
+        client.setClientId("courts-service");
+        client.setServiceName("Courts Service");
+        String serviceJwt = tokenService.generateServiceToken(client);
+
+        SignedJWT parsed = SignedJWT.parse(serviceJwt);
+        assertTrue(parsed.verify(new RSASSAVerifier(secondBoot.getPublicKey())));
+        assertEquals(firstBoot.getRsaKey().getKeyID(), parsed.getHeader().getKeyID());
     }
 }

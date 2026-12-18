@@ -39,6 +39,11 @@ arenacore:
     issuer: arenacore-identity
     expiration-seconds: 28800
     service-expiration-seconds: 3600
+    # Clave RSA persistente (ruta de archivo PKCS#8 PEM o PEM en variable de entorno).
+    # Si ambas estan vacias se genera una clave efimera solo para desarrollo.
+    private-key-path: ${ARENACORE_JWT_PRIVATE_KEY_PATH:}
+    private-key: ${ARENACORE_JWT_PRIVATE_KEY:}
+    key-id: ${ARENACORE_JWT_KEY_ID:}
   bootstrap:
     admin-email: ${ARENACORE_BOOTSTRAP_ADMIN_EMAIL:admin@arenacore.local}
     admin-password: ${ARENACORE_BOOTSTRAP_ADMIN_PASSWORD:Admin1234!}
