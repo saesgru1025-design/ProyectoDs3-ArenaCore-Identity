@@ -1,0 +1,73 @@
+services:
+  db-identity:
+    image: postgres:16-alpine
+    container_name: arenacore-db-identity
+    environment:
+      POSTGRES_DB: db_identity
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-arenacore_pg_root}
+      TZ: America/Bogota
+      IDENTITY_MIGRATOR_USER: ${IDENTITY_MIGRATOR_USER:-identity_migrator}
+      IDENTITY_MIGRATOR_PASSWORD: ${IDENTITY_MIGRATOR_PASSWORD:-identity_mig_pass}
+      IDENTITY_APP_USER: ${IDENTITY_APP_USER:-identity_app}
+      IDENTITY_APP_PASSWORD: ${IDENTITY_APP_PASSWORD:-identity_app_pass}
+    ports:
+      - "${DB_IDENTITY_PORT:-55431}:5432"
+    volumes:
+      - pg_identity_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-identity.sh:/docker-entrypoint-initdb.d/01-init.sh:ro,Z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER:-postgres} -d db_identity"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - arenacore-net
+
+  identity-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: arenacore-identity-service
+    ports:
+      - "${IDENTITY_PORT:-8081}:8081"
+    environment:
+      SERVER_PORT: 8081
+      TZ: America/Bogota
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db-identity:5432/db_identity
+      SPRING_DATASOURCE_USERNAME: ${IDENTITY_APP_USER:-identity_app}
+      SPRING_DATASOURCE_PASSWORD: ${IDENTITY_APP_PASSWORD:-identity_app_pass}
+      SPRING_FLYWAY_USER: ${IDENTITY_MIGRATOR_USER:-identity_migrator}
+      SPRING_FLYWAY_PASSWORD: ${IDENTITY_MIGRATOR_PASSWORD:-identity_mig_pass}
+      ARENACORE_BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-admin@arenacore.local}
+      ARENACORE_BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-Admin1234!}
+      ARENACORE_BOOTSTRAP_OPERATOR_EMAIL: ${BOOTSTRAP_OPERATOR_EMAIL:-operador@arenacore.local}
+      ARENACORE_BOOTSTRAP_OPERATOR_PASSWORD: ${BOOTSTRAP_OPERATOR_PASSWORD:-Operador1234!}
+      ARENACORE_INTERNAL_COURTS_SECRET: ${INTERNAL_CLIENT_COURTS_SECRET:-courts-internal-secret-2026}
+      ARENACORE_INTERNAL_EQUIPMENT_SECRET: ${INTERNAL_CLIENT_EQUIPMENT_SECRET:-equipment-internal-secret-2026}
+      ARENACORE_INTERNAL_BILLING_SECRET: ${INTERNAL_CLIENT_BILLING_SECRET:-billing-internal-secret-2026}
+      ARENACORE_CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      ARENACORE_JWT_PRIVATE_KEY_PATH: ${ARENACORE_JWT_PRIVATE_KEY_PATH:-/app/keys/jwt-private.pem}
+      ARENACORE_JWT_PRIVATE_KEY: ${ARENACORE_JWT_PRIVATE_KEY:-}
+      ARENACORE_JWT_KEY_ID: ${ARENACORE_JWT_KEY_ID:-}
+    volumes:
+      - identity_jwt_keys:/app/keys
+    depends_on:
+      db-identity:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8081/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 25s
+    networks:
+      - arenacore-net
+
+volumes:
+  pg_identity_data:
+  identity_jwt_keys:
+
+networks:
+  arenacore-net:
+    external: true
